@@ -1,11 +1,12 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Upload, FileText, Calendar, Trash2 } from "lucide-react";
+import { Upload, FileText, Calendar, Trash2, Settings as SettingsIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { TrendVisualization } from "@/components/TrendVisualization";
 
 export default function HistoryPage() {
   const { user } = useAuth();
@@ -16,6 +17,8 @@ export default function HistoryPage() {
   const handleViewReport = (reportId: number) => {
     setLocation(`/results/${reportId}`);
   };
+
+  const commonCbcTests = ["Hemoglobin", "WBC", "Platelets", "Hematocrit"];
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-green-50 to-blue-50 py-12">
@@ -28,16 +31,34 @@ export default function HistoryPage() {
               View and compare your lab reports over time
             </p>
           </div>
-          <Button
-            onClick={() => setLocation("/upload")}
-            className="bg-blue-600 hover:bg-blue-700"
-          >
-            <Upload className="w-4 h-4 mr-2" />
-            Upload New Report
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setLocation("/settings")}
+            >
+              <SettingsIcon className="w-4 h-4 mr-2" />
+              Settings
+            </Button>
+            <Button
+              onClick={() => setLocation("/upload")}
+              className="bg-blue-600 hover:bg-blue-700"
+            >
+              <Upload className="w-4 h-4 mr-2" />
+              Upload New Report
+            </Button>
+          </div>
         </div>
 
+        {/* Trends Section */}
+        {reportsQuery.data && reportsQuery.data.length > 1 && (
+          <div className="mb-12">
+            <h2 className="text-2xl font-bold text-gray-900 mb-6">Health Trends</h2>
+            <TrendVisualization testNames={commonCbcTests} />
+          </div>
+        )}
+
         {/* Reports List */}
+        <h2 className="text-2xl font-bold text-gray-900 mb-6">Recent Reports</h2>
         {reportsQuery.isLoading ? (
           <div className="flex items-center justify-center py-12">
             <div className="text-center">
@@ -86,9 +107,6 @@ export default function HistoryPage() {
   );
 }
 
-/**
- * Individual report card component
- */
 function ReportCard({
   report,
   onView,

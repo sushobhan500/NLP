@@ -6,6 +6,7 @@ import { Upload, AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import { createWorker } from "tesseract.js";
 
 export default function UploadPage() {
   const { user } = useAuth();
@@ -13,8 +14,11 @@ export default function UploadPage() {
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processStatus, setProcessStatus] = useState("");
 
+  const initiateUploadMutation = trpc.upload.initiateUpload.useMutation();
   const completeUploadMutation = trpc.upload.completeUpload.useMutation();
+  const analyzeMutation = trpc.reports.analyze.useMutation();
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -35,14 +39,12 @@ export default function UploadPage() {
   };
 
   const handleFileSelect = (file: File) => {
-    // Validate file type
     const allowedTypes = ["application/pdf", "image/jpeg", "image/png", "image/jpg"];
     if (!allowedTypes.includes(file.type)) {
       toast.error("Invalid file type. Please upload a PDF or image (JPG/PNG).");
       return;
     }
 
-    // Validate file size (max 10MB)
     if (file.size > 10 * 1024 * 1024) {
       toast.error("File is too large. Maximum size is 10MB.");
       return;
@@ -51,40 +53,74 @@ export default function UploadPage() {
     setSelectedFile(file);
   };
 
+  const performOCR = async (file: File) => {
+    if (file.type === "application/pdf") {
+      // PDF processing would ideally happen server-side or with a PDF library
+      // For now, we'll notify that PDF text extraction is limited in this demo
+      return "PDF content extraction is handled by the server pipeline.";
+    }
+
+    setProcessStatus("Extracting text with OCR...");
+    const worker = await createWorker('eng');
+    const { data: { text } } = await worker.recognize(file);
+    await worker.terminate();
+    return text;
+  };
+
   const handleUpload = async () => {
-    if (!selectedFile) {
+    if (!selectedFile || !user) {
       toast.error("Please select a file first");
       return;
     }
 
     setIsProcessing(true);
+    setProcessStatus("Initiating upload...");
+    
     try {
-      // In a real implementation, you would:
-      // 1. Get a presigned URL from the backend
-      // 2. Upload the file directly to S3
-      // 3. Call completeUpload with the S3 URL
+      // 1. Get presigned URL/key from backend
+      const { fileKey } = await initiateUploadMutation.mutateAsync({
+        fileName: selectedFile.name,
+        fileSize: selectedFile.size,
+        mimeType: selectedFile.type,
+      });
 
-      // For now, we'll simulate the upload
-      const fileKey = `lab-reports/${user?.id}/${Date.now()}-${selectedFile.name}`;
-      const fileUrl = `https://example.com/files/${fileKey}`;
+      // 2. Perform OCR if it's an image
+      let extractedText = "";
+      if (selectedFile.type.startsWith("image/")) {
+        extractedText = await performOCR(selectedFile);
+      }
 
+      setProcessStatus("Uploading file...");
+      // 3. Upload file using Manus storage system (simulated via completeUpload in this environment)
+      // In a real S3 setup, we would fetch(presignedUrl, { method: 'PUT', body: selectedFile })
+      const fileUrl = `/api/storage/${fileKey}`; // Placeholder URL
+
+      setProcessStatus("Saving report...");
       const result = await completeUploadMutation.mutateAsync({
         fileName: selectedFile.name,
         fileUrl,
         fileKey,
-        extractedText: undefined,
+        extractedText: extractedText || undefined,
       });
 
       if (result.success) {
-        toast.success("Report uploaded successfully!");
+        setProcessStatus("Analyzing results...");
+        // 4. Trigger AI Analysis
+        await analyzeMutation.mutateAsync({
+          reportId: result.reportId,
+          extractedText: extractedText || "Analyze this lab report.",
+        });
+
+        toast.success("Report uploaded and analyzed successfully!");
         setSelectedFile(null);
-        // Redirect to results page
         setLocation(`/results/${result.reportId}`);
       }
     } catch (error) {
+      console.error("Upload error:", error);
       toast.error(error instanceof Error ? error.message : "Upload failed");
     } finally {
       setIsProcessing(false);
+      setProcessStatus("");
     }
   };
 
@@ -104,7 +140,6 @@ export default function UploadPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            {/* Upload Area */}
             <div
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
@@ -137,7 +172,6 @@ export default function UploadPage() {
               </label>
             </div>
 
-            {/* Selected File Info */}
             {selectedFile && (
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                 <div className="flex items-start gap-3">
@@ -152,7 +186,6 @@ export default function UploadPage() {
               </div>
             )}
 
-            {/* Info Box */}
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex gap-3">
               <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
               <div>
@@ -163,7 +196,6 @@ export default function UploadPage() {
               </div>
             </div>
 
-            {/* Upload Button */}
             <Button
               onClick={handleUpload}
               disabled={!selectedFile || isProcessing}
@@ -172,7 +204,7 @@ export default function UploadPage() {
               {isProcessing ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Processing...
+                  {processStatus || "Processing..."}
                 </>
               ) : (
                 <>
@@ -184,7 +216,6 @@ export default function UploadPage() {
           </CardContent>
         </Card>
 
-        {/* Help Section */}
         <div className="mt-12 grid md:grid-cols-2 gap-6">
           <Card className="border-gray-200">
             <CardHeader>
